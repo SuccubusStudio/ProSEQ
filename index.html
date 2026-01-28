@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ProSEQ - Raw PNG Player</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --depth-base: #020205;
+            --depth-purple: #0f0725;
+            --depth-blue: #050b24;
+            --glass-bg: rgba(0, 0, 0, 0.4); 
+            --glass-border: rgba(255, 255, 255, 0.08);
+            /* Updated to Orange Scheme */
+            --accent: #ff9800; 
+            --accent-glow: rgba(255, 152, 0, 0.3);
+            --text: rgba(255, 255, 255, 0.55);
+            --text-bright: #ffffff;
+        }
+
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background: #000;
+            margin: 0;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+            color: var(--text);
+            user-select: none;
+        }
+
+        .mesh-bg {
+            position: fixed;
+            inset: -50%;
+            z-index: -1;
+            /* Adjusted gradient slightly for orange warmth */
+            background: radial-gradient(circle at 50% 50%, #1a0b05 0, transparent 70%), #050508;
+            opacity: 0.6;
+            pointer-events: none;
+        }
+
+        .app-container {
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+
+        /* Toolbar */
+        .toolbar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 0 25px;
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            border-bottom: 1px solid var(--glass-border);
+            background: var(--glass-bg);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            z-index: 100;
+            height: 60px;
+            box-sizing: border-box;
+            box-shadow: 0 4px 30px rgba(0,0,0,0.2);
+        }
+
+        .app-title {
+            font-weight: 900; 
+            font-size: 16px; 
+            color: #fff; 
+            letter-spacing: -1px;
+            text-shadow: 0 0 10px rgba(0,0,0,0.5);
+        }
+
+        .mode-tag {
+            font-size: 9px;
+            color: var(--accent);
+            background: rgba(255, 152, 0, 0.1);
+            padding: 2px 6px;
+            border-radius: 4px;
+            border: 1px solid rgba(255, 152, 0, 0.2);
+            font-weight: 700;
+            letter-spacing: 1px;
+        }
+
+        .controls-group {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            margin-left: auto;
+        }
+
+        .input-row {
+            display: flex;
+            align-items: center;
+            background: rgba(255,255,255,0.05);
+            padding: 6px 12px;
+            border-radius: 6px;
+            border: 1px solid var(--glass-border);
+            transition: 0.2s;
+        }
+        .input-row:hover {
+            background: rgba(255,255,255,0.1);
+            border-color: rgba(255,255,255,0.2);
+        }
+
+        .input-label {
+            font-size: 9px; 
+            letter-spacing: 1px; 
+            margin-right: 6px;
+            font-weight: 600;
+            color: #ccc;
+        }
+
+        input[type="number"] {
+            background: none;
+            border: none;
+            color: var(--accent);
+            font-weight: 800;
+            width: 40px;
+            text-align: center;
+            outline: none;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        
+        /* Main Stage */
+        .main-stage {
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+            background: transparent;
+            overflow: hidden;
+            cursor: grab;
+        }
+        .main-stage:active {
+            cursor: grabbing;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Overlay Info */
+        .info-overlay {
+            position: fixed;
+            bottom: 30px;
+            left: 30px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            pointer-events: none;
+            z-index: 50;
+        }
+        
+        .frame-counter {
+            font-family: monospace;
+            font-size: 24px;
+            color: var(--accent);
+            font-weight: 800;
+            text-shadow: 0 2px 20px rgba(0,0,0,0.9);
+            letter-spacing: -1px;
+        }
+        
+        .file-name {
+            font-family: monospace;
+            font-size: 10px;
+            color: rgba(255,255,255,0.8);
+            background: rgba(0,0,0,0.6);
+            backdrop-filter: blur(4px);
+            padding: 4px 8px;
+            border-radius: 4px;
+            align-self: flex-start;
+            border-left: 2px solid var(--accent);
+        }
+
+        .zoom-info {
+            position: fixed;
+            top: 80px;
+            right: 30px;
+            font-family: monospace;
+            font-size: 10px;
+            color: var(--accent);
+            border: 1px solid rgba(255, 152, 0, 0.3);
+            padding: 6px 10px;
+            background: rgba(0,0,0,0.6);
+            backdrop-filter: blur(4px);
+            pointer-events: none;
+            border-radius: 20px;
+            z-index: 50;
+        }
+
+        /* Dropzone */
+        #dropzone {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            background: rgba(0,0,0,0.2);
+        }
+        .upload-card {
+            border: 1px dashed rgba(255,255,255,0.15);
+            padding: 50px 80px;
+            border-radius: 24px;
+            text-align: center;
+            cursor: pointer;
+            transition: 0.3s;
+            background: rgba(10,10,15,0.6);
+            backdrop-filter: blur(10px);
+            box-shadow: 0 20px 50px rgba(0,0,0,0.3);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .upload-card:hover { 
+            border-color: var(--accent); 
+            background: rgba(20,20,25,0.8); 
+            transform: translateY(-2px);
+        }
+
+        /* Loading */
+        #loading-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.95);
+            z-index: 10000;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+        }
+        .loader-bar {
+            width: 240px;
+            height: 3px;
+            background: rgba(255,255,255,0.1);
+            border-radius: 3px;
+            overflow: hidden;
+        }
+        #loader-progress {
+            width: 0%;
+            height: 100%;
+            background: var(--accent);
+            transition: width 0.1s;
+            box-shadow: 0 0 15px var(--accent-glow);
+        }
+
+        /* Toast */
+        #toast {
+            position: fixed;
+            top: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: var(--accent);
+            color: #000;
+            padding: 10px 24px;
+            border-radius: 30px;
+            font-weight: 800;
+            font-size: 10px;
+            letter-spacing: 1px;
+            display: none;
+            z-index: 9999;
+            box-shadow: 0 5px 30px rgba(255, 152, 0, 0.4);
+            white-space: nowrap;
+        }
+    </style>
+</head>
+<body>
+
+<div class="mesh-bg"></div>
+<div id="toast">ACTION COMPLETED</div>
+
+<!-- Loading Screen -->
+<div id="loading-overlay">
+    <div style="font-weight: 800; font-size: 12px; color: #fff; letter-spacing: 2px;">LOADING SEQUENCE</div>
+    <div class="loader-bar"><div id="loader-progress"></div></div>
+    <div id="loader-text" style="font-size: 10px; opacity: 0.5;">0 / 0</div>
+</div>
+
+<div class="app-container">
+    <!-- Toolbar -->
+    <header class="toolbar">
+        <div class="app-title">Pro<span style="color:var(--accent)">SEQ</span></div>
+        <div class="mode-tag">RAW PNG PLAYER</div>
+        
+        <div class="controls-group">
+            <div class="input-row">
+                <span class="input-label">FPS</span>
+                <input type="number" id="inputFPS" value="30">
+            </div>
+            <div class="input-row" style="cursor: pointer;" onclick="resetView()">
+                <span class="input-label">RESET VIEW</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Canvas Stage -->
+    <main class="main-stage" id="stage">
+        <div id="dropzone">
+            <div class="upload-card">
+                <div style="font-size: 13px; letter-spacing: 1px; font-weight: 900; color: #fff;">
+                    Ctrl+A & Ctrl+C to Copy, then Ctrl+V to Paste
+                </div>
+                <div style="font-size: 10px; color: #aaa; font-weight: 500;">
+                    OR DOUBLE CLICK TO BROWSE FOLDER
+                </div>
+            </div>
+        </div>
+        
+        <canvas id="view-canvas"></canvas>
+    </main>
+    
+    <!-- HUD Elements -->
+    <div class="zoom-info" id="zoomInfo">100%</div>
+    <div class="info-overlay">
+        <div class="frame-counter" id="frameCounter">0000</div>
+        <div class="file-name" id="fileName">NO SEQUENCE</div>
+    </div>
+</div>
+
+<input type="file" id="folderInput" hidden webkitdirectory directory multiple>
+
+<script>
+    const canvas = document.getElementById('view-canvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const stage = document.getElementById('stage');
+    const dropzone = document.getElementById('dropzone');
+    const inputFPS = document.getElementById('inputFPS');
+    const frameCounter = document.getElementById('frameCounter');
+    const fileNameDisplay = document.getElementById('fileName');
+    const folderInput = document.getElementById('folderInput');
+    const zoomInfo = document.getElementById('zoomInfo');
+    const loadingOverlay = document.getElementById('loading-overlay');
+    const loaderProgress = document.getElementById('loader-progress');
+    const loaderText = document.getElementById('loader-text');
+
+    let frames = [];
+    let currentFrameIndex = 0;
+    let lastTime = 0;
+    let isPlaying = false;
+    let animationId = null;
+
+    let scale = 1;
+    let panX = 0;
+    let panY = 0;
+    let isDragging = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        if (!isPlaying && frames.length > 0) draw();
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    function loop(timestamp) {
+        if (!isPlaying) return;
+
+        const fps = parseInt(inputFPS.value) || 30;
+        const interval = 1000 / fps;
+
+        if (timestamp - lastTime > interval) {
+            if (frames.length > 0) {
+                currentFrameIndex = (currentFrameIndex + 1) % frames.length;
+                updateHUD();
+                draw();
+            }
+            lastTime = timestamp;
+        }
+
+        animationId = requestAnimationFrame(loop);
+    }
+
+    function startPlayback() {
+        if (frames.length === 0) return;
+        if (!isPlaying) {
+            isPlaying = true;
+            lastTime = performance.now();
+            animationId = requestAnimationFrame(loop);
+        }
+    }
+
+    function draw() {
+        ctx.fillStyle = '#050508'; 
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        if (frames.length === 0) return;
+
+        const img = frames[currentFrameIndex].image;
+        if (!img.complete) return; 
+
+        ctx.save();
+        ctx.translate(canvas.width / 2, canvas.height / 2);
+        ctx.translate(panX, panY);
+        ctx.scale(scale, scale);
+        ctx.drawImage(img, -img.width / 2, -img.height / 2);
+        ctx.restore();
+    }
+
+    function updateHUD() {
+        frameCounter.innerText = (currentFrameIndex + 1).toString().padStart(4, '0');
+        if (frames[currentFrameIndex]) {
+            fileNameDisplay.innerText = frames[currentFrameIndex].name;
+        }
+    }
+
+    const naturalSort = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
+
+    async function handleFiles(fileList) {
+        const imageFiles = Array.from(fileList).filter(f => f.type.startsWith('image/'));
+        
+        if (imageFiles.length === 0) {
+            showToast("⚠️ NO IMAGES FOUND");
+            return;
+        }
+
+        if (imageFiles.length === 1) {
+            showToast("ℹ️ Tip: Ctrl+A & Ctrl+C to Copy All Files");
+        }
+
+        isPlaying = false;
+        if (animationId) cancelAnimationFrame(animationId);
+        
+        frames = [];
+        currentFrameIndex = 0;
+        
+        loadingOverlay.style.display = 'flex';
+        dropzone.style.display = 'none';
+
+        imageFiles.sort((a, b) => naturalSort.compare(a.name, b.name));
+
+        let loadedCount = 0;
+        const total = imageFiles.length;
+
+        const loadPromises = imageFiles.map(file => {
+            return new Promise((resolve) => {
+                const img = new Image();
+                const url = URL.createObjectURL(file);
+                img.onload = () => {
+                    loadedCount++;
+                    const pct = Math.round((loadedCount / total) * 100);
+                    loaderProgress.style.width = pct + '%';
+                    loaderText.innerText = `${loadedCount} / ${total}`;
+                    resolve({ name: file.name, image: img, url: url });
+                };
+                img.onerror = () => resolve(null);
+                img.src = url;
+            });
+        });
+
+        const results = await Promise.all(loadPromises);
+        frames = results.filter(f => f !== null);
+
+        loadingOverlay.style.display = 'none';
+        
+        if (frames.length > 0) {
+            if (frames.length > 1) showToast(`LOADED ${frames.length} FRAMES`);
+            resetView(); 
+            startPlayback();
+        }
+    }
+
+    dropzone.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        folderInput.click();
+    });
+    
+    stage.addEventListener('dblclick', (e) => {
+        if(frames.length > 0) return; 
+        folderInput.click();
+    });
+
+    folderInput.addEventListener('change', (e) => {
+        if (e.target.files.length > 0) {
+            handleFiles(e.target.files);
+        }
+        folderInput.value = '';
+    });
+
+    window.addEventListener('paste', (e) => {
+        const items = e.clipboardData.items;
+        const files = [];
+        for (let i = 0; i < items.length; i++) {
+            if (items[i].kind === 'file') {
+                files.push(items[i].getAsFile());
+            }
+        }
+        if (files.length > 0) {
+            handleFiles(files);
+        }
+    });
+
+    function resetView() {
+        scale = 1;
+        panX = 0;
+        panY = 0;
+        
+        if (frames.length > 0 && frames[0].image.width > 0) {
+            const img = frames[0].image;
+            const fitScale = Math.min(
+                window.innerWidth / img.width,
+                window.innerHeight / img.height
+            );
+            scale = fitScale * 0.9; 
+        }
+        
+        updateZoomDisplay();
+        if (!isPlaying) draw();
+    }
+
+    function updateZoomDisplay() {
+        zoomInfo.innerText = Math.round(scale * 100) + '%';
+    }
+
+    stage.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const zoomIntensity = 0.1;
+        const direction = e.deltaY < 0 ? 1 : -1;
+        const factor = 1 + (zoomIntensity * direction);
+        
+        scale *= factor;
+        scale = Math.max(0.05, Math.min(scale, 50)); 
+        
+        updateZoomDisplay();
+        if (!isPlaying) draw();
+    });
+
+    stage.addEventListener('mousedown', (e) => {
+        if (frames.length === 0) return;
+        isDragging = true;
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+        stage.style.cursor = 'grabbing';
+    });
+
+    window.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        const dx = e.clientX - dragStartX;
+        const dy = e.clientY - dragStartY;
+        
+        panX += dx;
+        panY += dy;
+        
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+        
+        if (!isPlaying) draw();
+    });
+
+    window.addEventListener('mouseup', () => {
+        isDragging = false;
+        stage.style.cursor = 'grab';
+    });
+
+    function showToast(msg) {
+        const t = document.getElementById('toast');
+        t.innerText = msg;
+        t.style.display = 'block';
+        setTimeout(() => t.style.display='none', 3000);
+    }
+
+    stage.addEventListener('dragover', (e) => e.preventDefault());
+    stage.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const files = [];
+        if (e.dataTransfer.items) {
+            for (let i = 0; i < e.dataTransfer.items.length; i++) {
+                const item = e.dataTransfer.items[i];
+                if (item.kind === 'file') {
+                    const f = item.getAsFile();
+                    if(f) files.push(f);
+                }
+            }
+        } else {
+             for (let i = 0; i < e.dataTransfer.files.length; i++) {
+                files.push(e.dataTransfer.files[i]);
+            }
+        }
+        if (files.length > 0) {
+            handleFiles(files);
+        }
+    });
+</script>
+</body>
+</html>
